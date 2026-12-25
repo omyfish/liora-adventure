@@ -2,7 +2,7 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8">
-		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=contain">
 		<title>Liora - Moonleaf Christmas</title>
 		<style>
 html, body, #canvas {
@@ -22,6 +22,17 @@ body {
 	display: block;
 }
 
+#fullscreen-toggle {
+ position:fixed; z-index:100; top:max(7px, env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+ min-width:40px; min-height:38px; padding:5px 12px; border-radius:10px; border:1px solid #f6dfa3;
+ display:none; align-items:center; justify-content:center; gap:6px; color:#fff2d5; background:#22463de8;
+ font:600 13px system-ui,sans-serif; touch-action:manipulation; cursor:pointer;
+}
+#fullscreen-toggle.ready { display:flex; }
+#fullscreen-toggle svg { width:20px; height:20px; flex:none; }
+#fullscreen-toggle:focus-visible { outline:2px solid white; }
+#fullscreen-toggle .fs-label { white-space:nowrap; }
+@media (max-height:400px) { #fullscreen-toggle { padding:4px 8px; min-height:30px; font-size:11px; } #fullscreen-toggle svg { width:16px;height:16px; } }
 #canvas:focus {
 	outline: none;
 }
@@ -99,6 +110,7 @@ body {
 			Your browser does not support the canvas tag.
 		</canvas>
 
+		<button id="fullscreen-toggle" type="button" aria-label="Enter full screen" title="Enter full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6"/></svg><span class="fs-label">Full screen</span></button>
 		<noscript>
 			Your browser does not support JavaScript.
 		</noscript>
@@ -111,39 +123,82 @@ body {
 
 		<script>
 // Serve the compressed Godot engine on static hosts without custom headers.
-// Only the engine download is intercepted; all game requests retain normal fetch behavior.
+// Decompress the engine and stream the updated game pack parts as one file.
 (() => {
   const original = window.fetch.bind(window);
-  const wasmURL = new URL("index.wasm", location.href);
+  const compressed = new Map([
+    [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
+    [new URL("index.pck", location.href).href, { sources: ["index-wide.pck.1","index-wide.pck.2"], size: 16148832, mime: "application/octet-stream", gzip: false }]
+  ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
-    if (url.href !== wasmURL.href) return original(input, options);
-    const response = await original(new URL("index.wasm.gz", location.href), options);
-    if (!response.ok) return response;
-    const reader = response.body.getReader();
+    const asset = compressed.get(url.href);
+    if (!asset) return original(input, options);
+    const responses = await Promise.all(asset.sources.map(source => original(new URL(source, location.href), options)));
+    const failed = responses.find(response => !response.ok);
+    if (failed) return failed;
+    let part = 0;
+    let reader = responses[0].body.getReader();
     const first = await reader.read();
-    if (first.done || !first.value?.length) throw new Error("Empty game engine download");
+    if (first.done || !first.value?.length) throw new Error("Empty game asset download");
     const raw = new ReadableStream({
       start(controller) { controller.enqueue(first.value); },
       async pull(controller) {
-        const result = await reader.read();
-        if (result.done) controller.close();
-        else controller.enqueue(result.value);
+        while (true) {
+          const result = await reader.read();
+          if (!result.done) { controller.enqueue(result.value); return; }
+          ++part;
+          if (part >= responses.length) { controller.close(); return; }
+          reader = responses[part].body.getReader();
+        }
       },
       cancel(reason) { return reader.cancel(reason); }
     });
-    const gzip = first.value[0] === 0x1f && first.value[1] === 0x8b;
+    const gzip = asset.gzip && first.value[0] === 0x1f && first.value[1] === 0x8b;
     const body = gzip ? raw.pipeThrough(new DecompressionStream("gzip")) : raw;
     return new Response(body, {
-      headers: { "Content-Type": "application/wasm", "Content-Length": "32012415" }
+      headers: { "Content-Type": asset.mime, "Content-Length": String(asset.size) }
     });
   };
 })();
 </script>
 
+		<script>
+(() => {
+  const button = document.getElementById("fullscreen-toggle");
+  const label = button.querySelector(".fs-label");
+  function active() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function update() {
+    label.textContent = active() ? "Exit" : "Full screen";
+    button.setAttribute("aria-label", active() ? "Exit full screen" : "Enter full screen");
+    button.title=button.getAttribute("aria-label");
+  }
+  button.addEventListener("pointerdown", e => e.stopPropagation());
+  button.addEventListener("click", async e => {
+    e.stopPropagation();
+    try {
+      if (active()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) await exit.call(document);
+      } else {
+        const el = document.documentElement;
+        const enter = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (!enter) return;
+        await enter.call(el, {navigationUI:"hide"});
+        try { await screen.orientation?.lock?.("landscape"); } catch (_) {}
+      }
+    } catch (err) { console.warn("Fullscreen unavailable", err); }
+    update();
+    document.getElementById("canvas").focus();
+  });
+  document.addEventListener("fullscreenchange", update);
+  document.addEventListener("webkitfullscreenchange", update);
+})();
+</script>
+
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":16147280,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":16148832,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -161,6 +216,8 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 		if (mode === 'hidden') {
 			statusOverlay.remove();
+			const fsButton = document.getElementById("fullscreen-toggle");
+			if (document.fullscreenEnabled || document.webkitFullscreenEnabled) fsButton.classList.add("ready");
 			initializing = false;
 			return;
 		}
