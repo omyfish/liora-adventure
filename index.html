@@ -140,7 +140,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-ice-run.pck"], size: 7641548, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-auto-pause.pck"], size: 7643528, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -208,9 +208,35 @@ body {
 })();
 </script>
 
-		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":7641548,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+// Suspend on hidden tabs, app switching and loss of window focus; the
+// engine can subscribe/unsubscribe across scene reloads.
+(() => {
+  let active = !document.hidden;
+  const listeners = new Set();
+  const update = value => {
+    value = Boolean(value);
+    if (active === value) return;
+    active = value;
+    for (const listener of Array.from(listeners)) {
+      try { listener(active); } catch (err) { console.warn("Game lifecycle", err); }
+    }
+  };
+  window.lioraPageLifecycle = {
+    isActive: () => active,
+    subscribe: listener => { listeners.add(listener); return active; },
+    unsubscribe: listener => listeners.delete(listener)
+  };
+  document.addEventListener("visibilitychange", () => update(!document.hidden));
+  window.addEventListener("blur", () => update(false));
+  window.addEventListener("focus", () => update(!document.hidden));
+  window.addEventListener("pagehide", () => update(false));
+  window.addEventListener("pageshow", () => update(!document.hidden));
+})();
+</script>
+<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":7643528,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -228,15 +254,17 @@ const engine = new Engine(GODOT_CONFIG);
 	let loadingSilent = false;
 	try { loadingSilent = localStorage.getItem("liora-audio-muted") === "true"; } catch (_) {}
 	let loadingDone = false, requestInFlight = false, fadeTimer = null;
+	const lifecycle = window.lioraPageLifecycle || { isActive: () => true, subscribe: () => {}, unsubscribe: () => {} };
+	let resumeLoading = false;
 	function updateLoadingMusic() {
 		loadingButton.textContent = loadingMusic.paused ? "♪ Tap for music" : "♪ Mute music";
 		loadingButton.setAttribute("aria-label", loadingMusic.paused ? "Play loading music" : "Mute loading music");
 	}
 	function startLoadingMusic() {
-		if (loadingDone || loadingSilent || requestInFlight || !loadingMusic.paused) return;
+		if (loadingDone || loadingSilent || !lifecycle.isActive() || requestInFlight || !loadingMusic.paused) return;
 		requestInFlight = true;
 		loadingMusic.play().then(() => {
-			if (loadingDone || loadingSilent) loadingMusic.pause();
+			if (loadingDone || loadingSilent || !lifecycle.isActive()) loadingMusic.pause();
 			updateLoadingMusic();
 		}, () => updateLoadingMusic()).finally(() => { requestInFlight = false; });
 	}
@@ -254,6 +282,7 @@ const engine = new Engine(GODOT_CONFIG);
 	statusOverlay.addEventListener("click", startLoadingMusic);
 	function stopLoadingMusic(fade) {
 		loadingDone = true;
+		resumeLoading = false;
 		if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
 		if (!fade || loadingMusic.paused) { loadingMusic.pause(); return; }
 		const initial = loadingMusic.volume, start = performance.now();
@@ -265,7 +294,17 @@ const engine = new Engine(GODOT_CONFIG);
 		document.getElementById("canvas").addEventListener("pointerdown", () => stopLoadingMusic(false), { once:true });
 	}
 	window.lioraStopLoadingMusic = () => stopLoadingMusic(false);
-	window.addEventListener("pagehide", () => stopLoadingMusic(false), {once:true});
+	lifecycle.subscribe(active => {
+		if (!active) {
+			resumeLoading = !loadingDone && !loadingSilent && (!loadingMusic.paused || requestInFlight);
+			loadingMusic.pause();
+			if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
+			updateLoadingMusic();
+		} else if (resumeLoading && !loadingDone) {
+			resumeLoading = false;
+			startLoadingMusic();
+		}
+	});
 
 	let initializing = true;
 	let statusMode = '';
