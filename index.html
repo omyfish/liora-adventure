@@ -87,6 +87,12 @@ body {
 	margin: 0 auto;
 }
 
+#loading-music {
+ position:absolute; z-index:2; bottom:3%; left:50%; transform:translateX(-50%);
+ background:#22463de8; border:1px solid #f6dfa3; color:#fff2d5; border-radius:12px;
+ padding:8px 14px; font:600 13px system-ui,sans-serif; cursor:pointer;
+ white-space:nowrap; touch-action:manipulation;
+}
 #status-notice {
 	background-color: #5b3943;
 	border-radius: 0.5rem;
@@ -119,6 +125,7 @@ body {
 			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
+			<button type="button" id="loading-music">♪ Tap for music</button>
 		</div>
 
 		<script>
@@ -128,7 +135,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-snow.pck.1","index-snow.pck.2"], size: 17070048, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-farm-sounds.pck.1","index-farm-sounds.pck.2"], size: 17099484, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -198,7 +205,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":17070048,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":17099484,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -206,6 +213,53 @@ const engine = new Engine(GODOT_CONFIG);
 	const statusOverlay = document.getElementById('status');
 	const statusProgress = document.getElementById('status-progress');
 	const statusNotice = document.getElementById('status-notice');
+
+	// Browser-native playback avoids competing with Godot's startup audio mixer.
+	const loadingMusic = new Audio("loading.ogg");
+	loadingMusic.loop = true;
+	loadingMusic.preload = "auto";
+	loadingMusic.volume = 0.32;
+	const loadingButton = document.getElementById("loading-music");
+	let loadingSilent = false;
+	try { loadingSilent = localStorage.getItem("liora-audio-muted") === "true"; } catch (_) {}
+	let loadingDone = false, requestInFlight = false, fadeTimer = null;
+	function updateLoadingMusic() {
+		loadingButton.textContent = loadingMusic.paused ? "♪ Tap for music" : "♪ Mute music";
+		loadingButton.setAttribute("aria-label", loadingMusic.paused ? "Play loading music" : "Mute loading music");
+	}
+	function startLoadingMusic() {
+		if (loadingDone || loadingSilent || requestInFlight || !loadingMusic.paused) return;
+		requestInFlight = true;
+		loadingMusic.play().then(() => {
+			if (loadingDone || loadingSilent) loadingMusic.pause();
+			updateLoadingMusic();
+		}, () => updateLoadingMusic()).finally(() => { requestInFlight = false; });
+	}
+	loadingButton.addEventListener("click", event => {
+		event.stopPropagation();
+		if (!loadingMusic.paused) {
+			loadingSilent = true;
+			loadingMusic.pause();
+		} else {
+			loadingSilent = false;
+			startLoadingMusic();
+		}
+		updateLoadingMusic();
+	});
+	statusOverlay.addEventListener("click", startLoadingMusic);
+	function stopLoadingMusic(fade) {
+		loadingDone = true;
+		if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
+		if (!fade || loadingMusic.paused) { loadingMusic.pause(); return; }
+		const initial = loadingMusic.volume, start = performance.now();
+		fadeTimer = setInterval(() => {
+			const remaining = Math.max(0, 1 - (performance.now() - start) / 360);
+			loadingMusic.volume = initial * remaining;
+			if (remaining === 0) { clearInterval(fadeTimer); fadeTimer = null; loadingMusic.pause(); }
+		}, 40);
+		document.getElementById("canvas").addEventListener("pointerdown", () => stopLoadingMusic(false), { once:true });
+	}
+	window.addEventListener("pagehide", () => stopLoadingMusic(false), {once:true});
 
 	let initializing = true;
 	let statusMode = '';
@@ -215,6 +269,7 @@ const engine = new Engine(GODOT_CONFIG);
 			return;
 		}
 		if (mode === 'hidden') {
+			stopLoadingMusic(true);
 			statusOverlay.remove();
 			const fsButton = document.getElementById("fullscreen-toggle");
 			if (document.fullscreenEnabled || document.webkitFullscreenEnabled) fsButton.classList.add("ready");
@@ -225,6 +280,8 @@ const engine = new Engine(GODOT_CONFIG);
 		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
 		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
 		statusMode = mode;
+		loadingButton.hidden = mode !== 'progress';
+		if (mode === 'progress') startLoadingMusic();
 	}
 
 	function setStatusNotice(text) {
@@ -239,6 +296,7 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function displayFailureNotice(err) {
+		stopLoadingMusic(false);
 		console.error(err);
 		if (err instanceof Error) {
 			setStatusNotice(err.message);
