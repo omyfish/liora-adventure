@@ -128,7 +128,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-wide.pck.1","index-clean.pck.2"], size: 16148832, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-star-sound.pck.1","index-star-sound.pck.2"], size: 16817100, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -198,7 +198,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":16148832,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":16817100,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
