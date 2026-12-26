@@ -136,7 +136,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-clean-hud-1.pck", "index-liora-clean-hud-2.pck"], size: 12977072, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-cozy-bedtime-1.pck", "index-liora-cozy-bedtime-2.pck"], size: 13004644, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -321,7 +321,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12977072,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":13004644,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -351,6 +351,73 @@ const engine = new Engine(GODOT_CONFIG);
 	const audioListeners = new Set();
 	const gate = window.lioraAudioGate || { isRunning: () => true, resume: () => {}, subscribe: () => {} };
 	function audioReady() { return hasGesture && lifecycle.isActive() && gate.isRunning(); }
+	// Background loops use an independent native media element. Unlike a
+	// Godot WebAudio sample, it can recover from Android app switching
+	// without waiting for the game's audio context to come back.
+	const backgroundFiles = {indoors:"music-indoors.ogg",outdoors:"music-outdoors.ogg",night_room:"music-night-room.ogg",night_home:"music-night-home.ogg",night_outdoors:"music-night-outdoors.ogg"};
+	const background = new Audio();
+	background.loop = true;
+	background.preload = "none";
+	let backgroundKey = "", backgroundWanted = false, backgroundPending = false, backgroundEpoch = 0;
+	let lastMediaTime = 0, lastMediaAdvance = Date.now();
+	const backgroundPositions = new Map();
+	function canPlayBackground() {
+		return backgroundWanted && hasGesture && lifecycle.isActive() && !document.hidden && rememberedMute !== true && !!backgroundKey;
+	}
+	function pauseBackground() {
+		backgroundEpoch++;
+		backgroundPending = false;
+		background.pause();
+	}
+	function retryBackground(force = false) {
+		if (!canPlayBackground()) { pauseBackground(); return; }
+		if (force) pauseBackground();
+		if (backgroundPending || !background.paused) return;
+		const epoch = ++backgroundEpoch;
+		backgroundPending = true;
+		lastMediaAdvance = Date.now();
+		lastMediaTime = background.currentTime || 0;
+		let play;
+		try { play = background.play(); } catch (_) { backgroundPending = false; return; }
+		Promise.resolve(play).then(() => {
+			if (!canPlayBackground()) background.pause();
+		}, () => {}).finally(() => {
+			if (epoch === backgroundEpoch) backgroundPending = false;
+		});
+	}
+	window.lioraBackgroundMusic = {
+		start(key, volume) {
+			if (!backgroundFiles[key]) return false;
+			backgroundWanted = true;
+			background.volume = Math.max(0, Math.min(1, Number(volume)));
+			if (backgroundKey !== key) {
+				if (backgroundKey) backgroundPositions.set(backgroundKey, background.currentTime || 0);
+				pauseBackground();
+				backgroundKey = key;
+				const seek = backgroundPositions.get(key) || 0;
+				background.src = new URL(backgroundFiles[key], location.href).href;
+				if (seek > 0) {
+					const restore = () => { if (backgroundKey === key) { try { background.currentTime = seek; } catch (_) {} } };
+					background.addEventListener("loadedmetadata", restore, {once:true});
+				}
+			}
+			retryBackground();
+			return true;
+		},
+		stop() { backgroundWanted = false; pauseBackground(); },
+		volume(value) { background.volume = Math.max(0, Math.min(1, Number(value))); },
+		isPlaying() { return !background.paused && !backgroundPending && canPlayBackground(); },
+		resume() { retryBackground(true); }
+	};
+	// A stale 'playing' flag can survive an interrupted media decoder.
+	// Only check when the game is visible, and retry after six quiet seconds.
+	setInterval(() => {
+		if (!canPlayBackground()) return;
+		const now = Date.now();
+		const t = background.currentTime || 0;
+		if (Math.abs(t - lastMediaTime) > 0.05) { lastMediaTime = t; lastMediaAdvance = now; return; }
+		if (now - lastMediaAdvance > 6000) retryBackground(true);
+	}, 3000);
 	function notifyAudio() {
 		for (const listener of Array.from(audioListeners)) {
 			try { listener(audioReady(), rememberedMute); } catch (error) { console.warn("Music activation", error); }
@@ -361,11 +428,12 @@ const engine = new Engine(GODOT_CONFIG);
 		rememberedMute = Boolean(value);
 		loadingSilent = rememberedMute;
 		try { localStorage.setItem("liora-audio-muted", String(rememberedMute)); } catch (_) {}
-		if (loadingSilent) { loadingMusic.pause(); window.lioraWordSpeech?.stop(); }
+		if (loadingSilent) { loadingMusic.pause(); window.lioraWordSpeech?.stop(); pauseBackground(); }
 		else {
 			// Explicitly re-enable a suspended audio context on the sound
 			// toggle's gesture, even if the loading music is long finished.
 			if (hasGesture) gate.resume();
+			retryBackground(true);
 			if (!loadingDone) startLoadingMusic();
 		}
 		updateLoadingMusic();
@@ -455,6 +523,7 @@ const engine = new Engine(GODOT_CONFIG);
 		// Retry inside every real gesture instead of assuming that the
 		// first tap unlocked audio permanently.
 		gate.resume();
+		if (backgroundPending || background.paused) retryBackground(backgroundPending);
 		if (!loadingDone && event.target !== loadingButton) startLoadingMusic();
 		notifyAudio();
 	}
@@ -486,11 +555,13 @@ const engine = new Engine(GODOT_CONFIG);
 	lifecycle.subscribe(active => {
 		if (!active) {
 			resumeLoading = !loadingDone && !loadingSilent && (!loadingMusic.paused || requestInFlight);
+			pauseBackground();
 			loadingMusic.pause();
 			if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
 			updateLoadingMusic();
 		} else {
 			if (hasGesture) gate.resume();
+			retryBackground(true);
 			if (resumeLoading && !loadingDone) {
 				resumeLoading = false;
 				startLoadingMusic();
