@@ -136,7 +136,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-magic-cards.pck"], size: 9743164, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-sound-hearts.pck"], size: 9746432, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -247,7 +247,8 @@ body {
   window.lioraPageLifecycle = {
     isActive: () => active,
     subscribe: listener => { listeners.add(listener); return active; },
-    unsubscribe: listener => listeners.delete(listener)
+    unsubscribe: listener => listeners.delete(listener),
+    markInteraction: () => { if (!document.hidden) update(true); }
   };
   document.addEventListener("visibilitychange", () => update(!document.hidden));
   window.addEventListener("blur", () => update(false));
@@ -256,9 +257,59 @@ body {
   window.addEventListener("pageshow", () => update(!document.hidden));
 })();
 </script>
+<script>
+// Track the actual Godot Web Audio context, not merely a previously
+// observed tap. Mobile browsers can suspend/interrupt it independently
+// of the saved sound preference, especially after switching apps.
+(() => {
+  const contexts = new Set();
+  const listeners = new Set();
+  const wrappers = new Map();
+  function ready() {
+    return contexts.size === 0 || Array.from(contexts).some(ctx => ctx.state === "running");
+  }
+  function notify() {
+    for (const listener of Array.from(listeners)) {
+      try { listener(ready()); } catch (err) { console.warn("Audio state", err); }
+    }
+  }
+  function register(ctx) {
+    contexts.add(ctx);
+    if (typeof ctx.addEventListener === "function") ctx.addEventListener("statechange", notify);
+    // Notify in a microtask, after Godot assigns its own state handler.
+    Promise.resolve().then(notify);
+    return ctx;
+  }
+  for (const key of ["AudioContext", "webkitAudioContext"]) {
+    const Base = window[key];
+    if (typeof Base !== "function") continue;
+    try {
+      if (!wrappers.has(Base)) wrappers.set(Base, new Proxy(Base, {
+        construct(target, args, newTarget) {
+          return register(Reflect.construct(target, args, newTarget));
+        }
+      }));
+      window[key] = wrappers.get(Base);
+    } catch (_) { /* If unavailable, retain Godot's own activation logic. */ }
+  }
+  function resume() {
+    if (document.hidden) return;
+    for (const ctx of contexts) {
+      if (ctx.state === "running" || ctx.state === "closed") continue;
+      try { Promise.resolve(ctx.resume()).then(notify, notify); } catch (_) { notify(); }
+    }
+  }
+  window.lioraAudioGate = {
+    isRunning: ready,
+    resume,
+    subscribe: listener => listeners.add(listener),
+    unsubscribe: listener => listeners.delete(listener)
+  };
+})();
+</script>
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9743164,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9746432,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -286,25 +337,34 @@ const engine = new Engine(GODOT_CONFIG);
 	const lifecycle = window.lioraPageLifecycle || { isActive: () => true, subscribe: () => {}, unsubscribe: () => {} };
 	let resumeLoading = false, hasGesture = false;
 	const audioListeners = new Set();
+	const gate = window.lioraAudioGate || { isRunning: () => true, resume: () => {}, subscribe: () => {} };
+	function audioReady() { return hasGesture && lifecycle.isActive() && gate.isRunning(); }
 	function notifyAudio() {
 		for (const listener of Array.from(audioListeners)) {
-			try { listener(hasGesture, rememberedMute); } catch (error) { console.warn("Music activation", error); }
+			try { listener(audioReady(), rememberedMute); } catch (error) { console.warn("Music activation", error); }
 		}
 	}
+	gate.subscribe(notifyAudio);
 	function setAudioMuted(value) {
 		rememberedMute = Boolean(value);
 		loadingSilent = rememberedMute;
 		try { localStorage.setItem("liora-audio-muted", String(rememberedMute)); } catch (_) {}
 		if (loadingSilent) loadingMusic.pause();
-		else if (!loadingDone) startLoadingMusic();
+		else {
+			// Explicitly re-enable a suspended audio context on the sound
+			// toggle's gesture, even if the loading music is long finished.
+			if (hasGesture) gate.resume();
+			if (!loadingDone) startLoadingMusic();
+		}
 		updateLoadingMusic();
 		notifyAudio();
 	}
 	window.lioraMusicBootstrap = {
 		getMuted: () => rememberedMute,
-		isActivated: () => hasGesture,
+		isActivated: audioReady,
 		isActive: () => lifecycle.isActive(),
-		subscribe: listener => { audioListeners.add(listener); return hasGesture; },
+		resume: () => { if (hasGesture) gate.resume(); },
+		subscribe: listener => { audioListeners.add(listener); return audioReady(); },
 		unsubscribe: listener => audioListeners.delete(listener),
 		setMuted: setAudioMuted
 	};
@@ -322,15 +382,20 @@ const engine = new Engine(GODOT_CONFIG);
 		}, () => updateLoadingMusic()).finally(() => { requestInFlight = false; });
 	}
 	function activateMusic(event) {
-		if (event.isTrusted === false || !lifecycle.isActive()) return;
+		if (event.isTrusted === false || document.hidden) return;
+		lifecycle.markInteraction?.();
+		if (!lifecycle.isActive()) return;
 		if (event.type === "keydown" && (event.repeat || event.altKey || event.ctrlKey || event.metaKey)) return;
 		// Pointer-up/touch-end and click cover mobile's activation semantics;
 		// desktop mouse-down is handled normally by the canvas as well.
 		hasGesture = true;
+		// Retry inside every real gesture instead of assuming that the
+		// first tap unlocked audio permanently.
+		gate.resume();
 		if (!loadingDone && event.target !== loadingButton) startLoadingMusic();
 		notifyAudio();
 	}
-	for (const type of ["pointerup", "touchend", "click", "keydown"]) {
+	for (const type of ["pointerdown", "pointerup", "touchend", "click", "keydown"]) {
 		document.addEventListener(type, activateMusic, true);
 	}
 	loadingButton.addEventListener("click", event => {
@@ -361,10 +426,14 @@ const engine = new Engine(GODOT_CONFIG);
 			loadingMusic.pause();
 			if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
 			updateLoadingMusic();
-		} else if (resumeLoading && !loadingDone) {
-			resumeLoading = false;
-			startLoadingMusic();
+		} else {
+			if (hasGesture) gate.resume();
+			if (resumeLoading && !loadingDone) {
+				resumeLoading = false;
+				startLoadingMusic();
+			}
 		}
+		notifyAudio();
 	});
 
 	let initializing = true;
