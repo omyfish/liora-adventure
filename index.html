@@ -136,7 +136,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-farm-friends.pck"], size: 9884756, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-letter-voice.pck"], size: 9884756, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
