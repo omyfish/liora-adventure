@@ -136,7 +136,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-whale.pck"], size: 9892164, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-learning-book.pck"], size: 10027952, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -321,7 +321,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9892164,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":10027952,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -382,11 +382,12 @@ const engine = new Engine(GODOT_CONFIG);
 			voices.find(v => v.localService) || voices.find(v => v.default) || voices[0] || null;
 	}
 	function stopWord() {
-		if (speech) speech.cancel();
+		// Invalidate first: cancel may synchronously emit interrupted/error.
 		currentWord = null;
+		if (speech) speech.cancel();
 	}
 	window.lioraWordSpeech = {
-		speak: value => {
+		speak: (value, after = null, request = 0) => {
 			if (!speech || !window.SpeechSynthesisUtterance || rememberedMute === true || !lifecycle.isActive() || !hasGesture) return false;
 			stopWord();
 			let word = String(value).trim().slice(0,80);
@@ -397,7 +398,17 @@ const engine = new Engine(GODOT_CONFIG);
 			else message.lang = "en-GB";
 			message.rate = 0.85; message.pitch = 1.07; message.volume = 0.9;
 			currentWord = message;
-			message.onend = message.onerror = () => { if (currentWord === message) currentWord = null; };
+			const finish = event => {
+				if (currentWord !== message) return;
+				currentWord = null;
+				if (event?.error === "canceled" || event?.error === "interrupted") return;
+				// Godot plays the packaged phonics sound after the letter name.
+				if (after && rememberedMute !== true && lifecycle.isActive()) {
+					try { after(request); } catch (_) {}
+				}
+			};
+			message.onend = finish;
+			message.onerror = finish;
 			try { speech.speak(message); return true; } catch (_) { currentWord = null; return false; }
 		},
 		stop: stopWord

@@ -1,0 +1,6 @@
+Phonics recordings in Liora's Adventure
+Open Letter Sounds by Purple Computer (US English, 26 reviewed letter sounds).
+Source: https://github.com/purplecomputerorg/openlettersounds
+Download: https://purplecomputerorg.github.io/openlettersounds/openlettersounds-en-us-marin.zip
+License: CC0 1.0 Universal — https://creativecommons.org/publicdomain/zero/1.0/
+The WAV recordings are unmodified. The letter names use the device's own English voice.
