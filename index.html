@@ -31,6 +31,7 @@ body {
 }
 #fullscreen-toggle.ready { display:flex; }
 #fullscreen-toggle.hud-hidden { display:none; }
+#fullscreen-toggle.night-mode { background:#34343e; border-color:#565662; color:#98989d; }
 #fullscreen-toggle svg { width:55%; height:55%; flex:none; }
 #fullscreen-toggle:focus-visible { outline:2px solid white; }
 #fullscreen-toggle .fs-label { display:none; }
@@ -136,7 +137,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-snowman-family-1.pck", "index-liora-snowman-family-2.pck"], size: 17309492, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-mantel-night-1.pck", "index-liora-mantel-night-2.pck"], size: 17311476, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -177,6 +178,7 @@ body {
   const label = button.querySelector(".fs-label");
   const canvas = document.getElementById("canvas");
   window.lioraFullscreenControl = {
+    setNightMode(night) { button.classList.toggle("night-mode", !!night); },
     setHudVisible(visible) {
       button.classList.toggle("hud-hidden", !visible);
       button.tabIndex = visible ? 0 : -1;
@@ -321,7 +323,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":17309492,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":17311476,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
