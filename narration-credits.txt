@@ -1,0 +1,9 @@
+Liora learning-card narration
+Generated using Piper TTS en_GB-cori-medium (not original audiobook extracts).
+Voice model: https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/cori/medium
+Model card credits Cori Samuel and the Hi-Fi Multi-Speaker English TTS Dataset,
+NVIDIA Corporation, CC BY 4.0, https://www.openslr.org/109/ .
+https://creativecommons.org/licenses/by/4.0/
+Piper: https://github.com/OHF-Voice/piper1-gpl
+The voice model and synthesis software are not included in the game.
+Existing phonics recordings retain their original attribution.
