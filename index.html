@@ -349,7 +349,7 @@ const engine = new Engine(GODOT_CONFIG);
 	let loadingSilent = rememberedMute === true;
 	let loadingDone = false, requestInFlight = false, fadeTimer = null;
 	const lifecycle = window.lioraPageLifecycle || { isActive: () => true, subscribe: () => {}, unsubscribe: () => {} };
-	let resumeLoading = false, hasGesture = false;
+	let resumeLoading = false, hasGesture = false, loadingPosition = 0;
 	const audioListeners = new Set();
 	const gate = window.lioraAudioGate || { isRunning: () => true, resume: () => {}, subscribe: () => {} };
 	function audioReady() { return hasGesture && lifecycle.isActive() && gate.isRunning(); }
@@ -371,9 +371,53 @@ const engine = new Engine(GODOT_CONFIG);
 		backgroundPending = false;
 		background.pause();
 	}
+	let sourceEpoch = 0;
+	function rememberBackgroundPosition() {
+		if (backgroundKey && background.getAttribute("src")) {
+			backgroundPositions.set(backgroundKey, background.currentTime || 0);
+		}
+	}
+	function releaseBackground() {
+		rememberBackgroundPosition();
+		pauseBackground();
+		sourceEpoch++;
+		if (background.getAttribute("src")) {
+			background.removeAttribute("src");
+			background.load();
+		}
+	}
+	function ensureBackgroundSource() {
+		if (!backgroundKey || background.getAttribute("src")) return;
+		const key = backgroundKey, epoch = ++sourceEpoch;
+		const seek = backgroundPositions.get(key) || 0;
+		if (seek > 0) background.addEventListener("loadedmetadata", () => {
+			if (sourceEpoch === epoch && backgroundKey === key) { try { background.currentTime = seek; } catch (_) {} }
+		}, {once:true});
+		background.src = new URL(backgroundFiles[key], location.href).href;
+	}
+	function releaseLoadingMusic() {
+		if (loadingMusic.getAttribute("src")) loadingPosition = loadingMusic.currentTime || 0;
+		loadingMusic.pause();
+		if (loadingMusic.getAttribute("src")) {
+			loadingMusic.removeAttribute("src");
+			loadingMusic.load();
+		}
+	}
+	function clearMediaCard() {
+		// The OS owns the media UI. End our playback session rather than
+		// leaving a paused, resumable media element behind.
+		try {
+			if (navigator.mediaSession) {
+				navigator.mediaSession.metadata = null;
+				navigator.mediaSession.playbackState = "none";
+				navigator.mediaSession.setPositionState?.();
+			}
+		} catch (_) {}
+	}
 	function retryBackground(force = false) {
 		if (!canPlayBackground()) { pauseBackground(); return; }
 		if (force) pauseBackground();
+		ensureBackgroundSource();
 		if (backgroundPending || !background.paused) return;
 		const epoch = ++backgroundEpoch;
 		backgroundPending = true;
@@ -382,7 +426,7 @@ const engine = new Engine(GODOT_CONFIG);
 		let play;
 		try { play = background.play(); } catch (_) { backgroundPending = false; return; }
 		Promise.resolve(play).then(() => {
-			if (!canPlayBackground()) background.pause();
+			if (!canPlayBackground()) releaseBackground();
 		}, () => {}).finally(() => {
 			if (epoch === backgroundEpoch) backgroundPending = false;
 		});
@@ -393,20 +437,14 @@ const engine = new Engine(GODOT_CONFIG);
 			backgroundWanted = true;
 			background.volume = Math.max(0, Math.min(1, Number(volume)));
 			if (backgroundKey !== key) {
-				if (backgroundKey) backgroundPositions.set(backgroundKey, background.currentTime || 0);
-				pauseBackground();
+				releaseBackground();
 				backgroundKey = key;
-				const seek = key === "carousel" ? 0 : (backgroundPositions.get(key) || 0);
-				background.src = new URL(backgroundFiles[key], location.href).href;
-				if (seek > 0) {
-					const restore = () => { if (backgroundKey === key) { try { background.currentTime = seek; } catch (_) {} } };
-					background.addEventListener("loadedmetadata", restore, {once:true});
-				}
+				if (key === "carousel") backgroundPositions.set(key, 0);
 			}
 			retryBackground();
 			return true;
 		},
-		stop() { backgroundWanted = false; pauseBackground(); },
+		stop() { backgroundWanted = false; releaseBackground(); },
 		volume(value) { background.volume = Math.max(0, Math.min(1, Number(value))); },
 		isPlaying() { return !background.paused && !backgroundPending && canPlayBackground(); },
 		resume() { retryBackground(true); }
@@ -430,7 +468,7 @@ const engine = new Engine(GODOT_CONFIG);
 		rememberedMute = Boolean(value);
 		loadingSilent = rememberedMute;
 		try { localStorage.setItem("liora-audio-muted", String(rememberedMute)); } catch (_) {}
-		if (loadingSilent) { loadingMusic.pause(); window.lioraWordSpeech?.stop(); window.lioraRecordedSpeech?.stop(); pauseBackground(); }
+		if (loadingSilent) { releaseLoadingMusic(); window.lioraWordSpeech?.stop(); window.lioraRecordedSpeech?.stop(); releaseBackground(); clearMediaCard(); }
 		else {
 			// Explicitly re-enable a suspended audio context on the sound
 			// toggle's gesture, even if the loading music is long finished.
@@ -509,9 +547,14 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 	function startLoadingMusic() {
 		if (loadingDone || loadingSilent || !lifecycle.isActive() || requestInFlight || !loadingMusic.paused) return;
+		if (!loadingMusic.getAttribute("src")) {
+			const seek = loadingPosition;
+			if (seek > 0) loadingMusic.addEventListener("loadedmetadata", () => { try { loadingMusic.currentTime = seek; } catch (_) {} }, {once:true});
+			loadingMusic.src = new URL("loading.ogg", location.href).href;
+		}
 		requestInFlight = true;
 		loadingMusic.play().then(() => {
-			if (loadingDone || loadingSilent || !lifecycle.isActive()) loadingMusic.pause();
+			if (loadingDone || loadingSilent || !lifecycle.isActive()) releaseLoadingMusic();
 			updateLoadingMusic();
 		}, () => updateLoadingMusic()).finally(() => { requestInFlight = false; });
 	}
@@ -545,12 +588,12 @@ const engine = new Engine(GODOT_CONFIG);
 		loadingDone = true;
 		resumeLoading = false;
 		if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
-		if (!fade || loadingMusic.paused) { loadingMusic.pause(); return; }
+		if (!fade || loadingMusic.paused) { releaseLoadingMusic(); return; }
 		const initial = loadingMusic.volume, start = performance.now();
 		fadeTimer = setInterval(() => {
 			const remaining = Math.max(0, 1 - (performance.now() - start) / 360);
 			loadingMusic.volume = initial * remaining;
-			if (remaining === 0) { clearInterval(fadeTimer); fadeTimer = null; loadingMusic.pause(); }
+			if (remaining === 0) { clearInterval(fadeTimer); fadeTimer = null; releaseLoadingMusic(); }
 		}, 40);
 		document.getElementById("canvas").addEventListener("pointerdown", () => stopLoadingMusic(false), { once:true });
 	}
@@ -558,8 +601,10 @@ const engine = new Engine(GODOT_CONFIG);
 	lifecycle.subscribe(active => {
 		if (!active) {
 			resumeLoading = !loadingDone && !loadingSilent && (!loadingMusic.paused || requestInFlight);
-			pauseBackground();
-			loadingMusic.pause();
+			releaseBackground();
+			releaseLoadingMusic();
+			window.lioraRecordedSpeech?.stop();
+			clearMediaCard();
 			if (fadeTimer !== null) { clearInterval(fadeTimer); fadeTimer = null; }
 			updateLoadingMusic();
 		} else {
