@@ -137,7 +137,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-soft-crayon-1.pck", "index-liora-soft-crayon-2.pck"], size: 21588424, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-gentle-home-1.pck", "index-liora-gentle-home-2.pck"], size: 21769608, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -323,7 +323,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":21588424,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":21769608,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -356,44 +356,145 @@ const engine = new Engine(GODOT_CONFIG);
 	// Background loops use an independent native media element. Unlike a
 	// Godot WebAudio sample, it can recover from Android app switching
 	// without waiting for the game's audio context to come back.
+	// Two short-lived media slots overlap only during a transition. A new
+	// decoder must actually start before the old track is allowed to fade.
 	const backgroundFiles = {indoors:"music-indoors.ogg",outdoors:"music-outdoors.ogg",night_room:"music-night-room.ogg",night_home:"music-night-home.ogg",night_outdoors:"music-night-outdoors.ogg",carousel:"music-carousel.ogg"};
-	const background = new Audio();
-	background.loop = true;
-	background.preload = "none";
-	let backgroundKey = "", backgroundWanted = false, backgroundPending = false, backgroundEpoch = 0;
+	const cueLoops = new Map();
+	const musicSlots = Array.from({length:2}, () => {
+		const audio = new Audio(); audio.preload = "none";
+		return {audio, key:"", pending:false, epoch:0};
+	});
+	let backgroundKey = "", backgroundWanted = false, backgroundVolume = 0.18;
+	let currentSlot = null, nextSlot = null, crossfadeTimer = null;
 	let lastMediaTime = 0, lastMediaAdvance = Date.now();
 	const backgroundPositions = new Map();
+	const gain = v => Math.max(0, Math.min(1, Number(v) || 0));
 	function canPlayBackground() {
 		return backgroundWanted && hasGesture && lifecycle.isActive() && !document.hidden && rememberedMute !== true && !!backgroundKey;
 	}
-	function pauseBackground() {
-		backgroundEpoch++;
-		backgroundPending = false;
-		background.pause();
+	function cancelCrossfade() {
+		if (crossfadeTimer !== null) { clearInterval(crossfadeTimer); crossfadeTimer = null; }
 	}
-	let sourceEpoch = 0;
-	function rememberBackgroundPosition() {
-		if (backgroundKey && background.getAttribute("src")) {
-			backgroundPositions.set(backgroundKey, background.currentTime || 0);
-		}
+	function releaseSlot(slot) {
+		if (!slot) return;
+		const audio = slot.audio;
+		if (slot.key && audio.getAttribute("src") && !audio.ended) backgroundPositions.set(slot.key, audio.currentTime || 0);
+		slot.epoch++;
+		slot.pending = false;
+		audio.pause();
+		if (audio.getAttribute("src")) { audio.removeAttribute("src"); audio.load(); }
+		slot.key = "";
+		audio.volume = 0;
 	}
 	function releaseBackground() {
-		rememberBackgroundPosition();
-		pauseBackground();
-		sourceEpoch++;
-		if (background.getAttribute("src")) {
-			background.removeAttribute("src");
-			background.load();
-		}
+		cancelCrossfade();
+		for (const slot of musicSlots) releaseSlot(slot);
+		currentSlot = nextSlot = null;
+		lastMediaTime = 0;
+		lastMediaAdvance = Date.now();
 	}
-	function ensureBackgroundSource() {
-		if (!backgroundKey || background.getAttribute("src")) return;
-		const key = backgroundKey, epoch = ++sourceEpoch;
+	function prepareSlot(slot,key) {
+		releaseSlot(slot);
+		slot.key = key;
+		const audio = slot.audio, epoch = slot.epoch;
+		audio.loop = cueLoops.has(key) ? cueLoops.get(key) : true;
+		audio.volume = 0;
 		const seek = backgroundPositions.get(key) || 0;
-		if (seek > 0) background.addEventListener("loadedmetadata", () => {
-			if (sourceEpoch === epoch && backgroundKey === key) { try { background.currentTime = seek; } catch (_) {} }
+		if (seek > 0) audio.addEventListener("loadedmetadata", () => {
+			if (slot.epoch === epoch && slot.key === key) {
+				try { audio.currentTime = audio.duration > 0 ? Math.min(seek, Math.max(0,audio.duration-0.05)) : seek; } catch (_) {}
+			}
 		}, {once:true});
-		background.src = new URL(backgroundFiles[key], location.href).href;
+		audio.src = new URL(backgroundFiles[key], location.href).href;
+	}
+	function settleInterruptedTransition(wanted) {
+		if (!nextSlot) return;
+		cancelCrossfade();
+		// A quick return to the outgoing track reverses the fade from
+		// its actual current gain, rather than seeking or restarting.
+		if (currentSlot?.key === wanted) {
+			if (!nextSlot.audio.paused && !nextSlot.pending) {
+				const old = currentSlot; currentSlot = nextSlot; nextSlot = old;
+				beginCrossfade();
+			} else {
+				releaseSlot(nextSlot); nextSlot = null;
+				currentSlot.audio.volume = backgroundVolume;
+			}
+			return;
+		}
+		// On a third rapid destination, keep whichever is audible.
+		if (!nextSlot.pending && !nextSlot.audio.paused && (!currentSlot || nextSlot.audio.volume > currentSlot.audio.volume)) {
+			releaseSlot(currentSlot); currentSlot = nextSlot; nextSlot = null;
+		} else { releaseSlot(nextSlot); nextSlot = null; }
+	}
+	function beginCrossfade() {
+		cancelCrossfade();
+		const incoming = nextSlot, outgoing = currentSlot;
+		if (!incoming || incoming.audio.paused) return;
+		const fromIn = incoming.audio.volume, fromOut = outgoing?.audio.volume || 0;
+		const audibleOut = outgoing && !outgoing.audio.paused && !outgoing.audio.ended;
+		const duration = audibleOut ? 1800 : 850;
+		const start = performance.now();
+		crossfadeTimer = setInterval(() => {
+			if (nextSlot !== incoming || !canPlayBackground()) { cancelCrossfade(); if (!canPlayBackground()) releaseBackground(); return; }
+			const t = Math.min(1, Math.max(0, (performance.now()-start)/duration));
+			const blend = t*t*(3-2*t);
+			incoming.audio.volume = gain(fromIn + (backgroundVolume-fromIn)*blend);
+			if (outgoing) outgoing.audio.volume = gain(fromOut*(1-blend));
+			if (t >= 1) {
+				cancelCrossfade();
+				releaseSlot(outgoing);
+				currentSlot = incoming; nextSlot = null;
+				currentSlot.audio.volume = backgroundVolume;
+				lastMediaTime = currentSlot.audio.currentTime || 0;
+				lastMediaAdvance = Date.now();
+			}
+		}, 40);
+	}
+	function playSlot(slot, asIncoming) {
+		if (!slot || slot.pending || !slot.audio.paused || (slot.audio.ended && !slot.audio.loop)) return;
+		const epoch = slot.epoch;
+		slot.pending = true;
+		let promise;
+		try { promise = slot.audio.play(); } catch (_) { slot.pending = false; return; }
+		Promise.resolve(promise).then(() => {
+			if (epoch !== slot.epoch) return;
+			slot.pending = false;
+			if (!canPlayBackground()) { releaseBackground(); return; }
+			if (asIncoming && nextSlot === slot && slot.key === backgroundKey) beginCrossfade();
+			else if (currentSlot === slot && nextSlot === null) slot.audio.volume = backgroundVolume;
+		}, () => {
+			if (epoch === slot.epoch) slot.pending = false;
+			// Keep the old music playing until another gesture/retry
+			// can successfully start the new source.
+		});
+	}
+	function retryBackground(force = false) {
+		if (!canPlayBackground()) { releaseBackground(); return; }
+		if (nextSlot?.key === backgroundKey) {
+			playSlot(nextSlot,true);
+			return;
+		}
+		if (nextSlot) {
+			settleInterruptedTransition(backgroundKey);
+			if (nextSlot?.key === backgroundKey) return;
+		}
+		if (currentSlot?.key === backgroundKey) {
+			if (currentSlot.audio.ended && !currentSlot.audio.loop) return;
+			if (force && !currentSlot.pending && !currentSlot.audio.paused) currentSlot.audio.pause();
+			playSlot(currentSlot,false);
+			if (!currentSlot.pending && crossfadeTimer === null) currentSlot.audio.volume = backgroundVolume;
+			return;
+		}
+		// If no track plays yet, this is a gentle fade in. Otherwise
+		// the currently audible track continues as the next one loads.
+		const slot = musicSlots.find(s => s !== currentSlot);
+		prepareSlot(slot,backgroundKey);
+		nextSlot = slot;
+		playSlot(slot,true);
+	}
+	function backgroundNeedsRetry() {
+		return canPlayBackground() && (nextSlot ? nextSlot.audio.paused && !nextSlot.pending : !currentSlot || (currentSlot.audio.paused && !currentSlot.audio.ended && !currentSlot.pending));
 	}
 	function releaseLoadingMusic() {
 		if (loadingMusic.getAttribute("src")) loadingPosition = loadingMusic.currentTime || 0;
@@ -404,8 +505,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	}
 	function clearMediaCard() {
-		// The OS owns the media UI. End our playback session rather than
-		// leaving a paused, resumable media element behind.
+		// Android owns the media UI; release all of our audio sources.
 		try {
 			if (navigator.mediaSession) {
 				navigator.mediaSession.metadata = null;
@@ -414,50 +514,43 @@ const engine = new Engine(GODOT_CONFIG);
 			}
 		} catch (_) {}
 	}
-	function retryBackground(force = false) {
-		if (!canPlayBackground()) { pauseBackground(); return; }
-		if (force) pauseBackground();
-		ensureBackgroundSource();
-		if (backgroundPending || !background.paused) return;
-		const epoch = ++backgroundEpoch;
-		backgroundPending = true;
-		lastMediaAdvance = Date.now();
-		lastMediaTime = background.currentTime || 0;
-		let play;
-		try { play = background.play(); } catch (_) { backgroundPending = false; return; }
-		Promise.resolve(play).then(() => {
-			if (!canPlayBackground()) releaseBackground();
-		}, () => {}).finally(() => {
-			if (epoch === backgroundEpoch) backgroundPending = false;
-		});
-	}
 	window.lioraBackgroundMusic = {
+		registerCue(key, base64, loop) {
+			if (backgroundFiles[key]) return true;
+			try {
+				const data = atob(base64), bytes = new Uint8Array(data.length);
+				for (let i=0;i<data.length;i++) bytes[i] = data.charCodeAt(i);
+				backgroundFiles[key] = URL.createObjectURL(new Blob([bytes],{type:"audio/ogg"}));
+				cueLoops.set(key,Boolean(loop));
+				return true;
+			} catch (_) { return false; }
+		},
 		start(key, volume) {
 			if (!backgroundFiles[key]) return false;
+			if (backgroundKey !== key && (key === "carousel" || cueLoops.has(key))) backgroundPositions.set(key,0);
+			backgroundKey = key;
 			backgroundWanted = true;
-			background.volume = Math.max(0, Math.min(1, Number(volume)));
-			if (backgroundKey !== key) {
-				releaseBackground();
-				backgroundKey = key;
-				if (key === "carousel") backgroundPositions.set(key, 0);
-			}
+			backgroundVolume = gain(volume);
 			retryBackground();
 			return true;
 		},
-		stop() { backgroundWanted = false; releaseBackground(); },
-		volume(value) { background.volume = Math.max(0, Math.min(1, Number(value))); },
-		isPlaying() { return !background.paused && !backgroundPending && canPlayBackground(); },
-		resume() { retryBackground(true); }
+		stop() { backgroundWanted = false; releaseBackground(); clearMediaCard(); },
+		volume(value) {
+			backgroundVolume = gain(value);
+			if (currentSlot?.key === backgroundKey && !nextSlot && crossfadeTimer === null) currentSlot.audio.volume = backgroundVolume;
+		},
+		isPlaying() { return canPlayBackground() && musicSlots.some(s => s.key && !s.audio.paused && !s.pending); },
+		resume() { retryBackground(false); }
 	};
-	// A stale 'playing' flag can survive an interrupted media decoder.
-	// Only check when the game is visible, and retry after six quiet seconds.
+	// Only watch the active visible track; never reload music mid-fade.
 	setInterval(() => {
 		if (!canPlayBackground()) return;
-		const now = Date.now();
-		const t = background.currentTime || 0;
-		if (Math.abs(t - lastMediaTime) > 0.05) { lastMediaTime = t; lastMediaAdvance = now; return; }
-		if (now - lastMediaAdvance > 6000) retryBackground(true);
-	}, 3000);
+		if (backgroundNeedsRetry()) { retryBackground(); return; }
+		if (nextSlot || !currentSlot || currentSlot.audio.ended) return;
+		const now = Date.now(), t = currentSlot.audio.currentTime || 0;
+		if (Math.abs(t-lastMediaTime)>0.05) { lastMediaTime=t; lastMediaAdvance=now; return; }
+		if (now-lastMediaAdvance>6000) { lastMediaAdvance=now; retryBackground(true); }
+	},3000);
 	function notifyAudio() {
 		for (const listener of Array.from(audioListeners)) {
 			try { listener(audioReady(), rememberedMute); } catch (error) { console.warn("Music activation", error); }
@@ -569,7 +662,7 @@ const engine = new Engine(GODOT_CONFIG);
 		// Retry inside every real gesture instead of assuming that the
 		// first tap unlocked audio permanently.
 		gate.resume();
-		if (backgroundPending || background.paused) retryBackground(backgroundPending);
+		if (backgroundNeedsRetry()) retryBackground();
 		if (!loadingDone && event.target !== loadingButton) startLoadingMusic();
 		notifyAudio();
 	}
@@ -609,7 +702,7 @@ const engine = new Engine(GODOT_CONFIG);
 			updateLoadingMusic();
 		} else {
 			if (hasGesture) gate.resume();
-			retryBackground(true);
+			retryBackground();
 			if (resumeLoading && !loadingDone) {
 				resumeLoading = false;
 				startLoadingMusic();
