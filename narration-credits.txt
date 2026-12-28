@@ -7,3 +7,9 @@ https://creativecommons.org/licenses/by/4.0/
 Piper: https://github.com/OHF-Voice/piper1-gpl
 The voice model and synthesis software are not included in the game.
 Existing phonics recordings retain their original attribution.
+
+Liora American English narration — generated using Piper en_US-ljspeech-medium.
+Voice dataset: LJSpeech, public domain, https://keithito.com/LJ-Speech-Dataset/ .
+Model: https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium .
+Piper: https://github.com/OHF-Voice/piper1-gpl .
+No model weights or TTS software included. Original phonics recordings are retained.

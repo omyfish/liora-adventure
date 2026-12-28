@@ -137,7 +137,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-story-days-1.pck", "index-liora-story-days-2.pck"], size: 20000920, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-house-mail-1.pck", "index-liora-house-mail-2.pck"], size: 20187768, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -323,7 +323,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":20000920,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":20187768,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -430,7 +430,7 @@ const engine = new Engine(GODOT_CONFIG);
 		rememberedMute = Boolean(value);
 		loadingSilent = rememberedMute;
 		try { localStorage.setItem("liora-audio-muted", String(rememberedMute)); } catch (_) {}
-		if (loadingSilent) { loadingMusic.pause(); window.lioraWordSpeech?.stop(); pauseBackground(); }
+		if (loadingSilent) { loadingMusic.pause(); window.lioraWordSpeech?.stop(); window.lioraRecordedSpeech?.stop(); pauseBackground(); }
 		else {
 			// Explicitly re-enable a suspended audio context on the sound
 			// toggle's gesture, even if the loading music is long finished.
@@ -446,10 +446,11 @@ const engine = new Engine(GODOT_CONFIG);
 	const speech = window.speechSynthesis;
 	let currentWord = null;
 	let wordDeadline = null;
-	function chooseVoice() {
+	function chooseVoice(locale = "UK") {
 		if (!speech) return null;
 		const voices = speech.getVoices().filter(v => /^en(?:-|_)/i.test(v.lang) || v.lang === "en");
-		return voices.find(v => v.localService && /en[-_](GB|MY)/i.test(v.lang)) ||
+		const match = locale === "US" ? /en[-_]US/i : /en[-_](GB|MY)/i;
+		return voices.find(v => v.localService && match.test(v.lang)) || voices.find(v => match.test(v.lang)) ||
 			voices.find(v => v.localService) || voices.find(v => v.default) || voices[0] || null;
 	}
 	function stopWord() {
@@ -459,15 +460,15 @@ const engine = new Engine(GODOT_CONFIG);
 		if (speech) speech.cancel();
 	}
 	window.lioraWordSpeech = {
-		speak: (value, after = null, request = 0) => {
+		speak: (value, after = null, request = 0, locale = "UK") => {
 			if (!speech || !window.SpeechSynthesisUtterance || rememberedMute === true || !lifecycle.isActive() || !hasGesture) return false;
 			stopWord();
 			let word = String(value).trim().slice(0,80);
 			if (!word) return false;
 			const message = new SpeechSynthesisUtterance(word);
-			const voice = chooseVoice();
+			const voice = chooseVoice(locale);
 			if (voice) { message.voice = voice; message.lang = voice.lang; }
-			else message.lang = "en-GB";
+			else message.lang = locale === "US" ? "en-US" : "en-GB";
 			message.rate = 0.85; message.pitch = 1.07; message.volume = 0.9;
 			currentWord = message;
 			const finish = event => {
@@ -673,6 +674,7 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 }());
 		</script>
+	<script defer src="liora-learn-audio.js?v=house-mail"></script>
 	</body>
 </html>
 
