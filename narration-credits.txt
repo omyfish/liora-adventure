@@ -1,12 +1,9 @@
-Liora learning-card narration
-Generated using Piper TTS en_GB-cori-medium (not original audiobook extracts).
-Voice model: https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/cori/medium
-Model card credits Cori Samuel and the Hi-Fi Multi-Speaker English TTS Dataset,
-NVIDIA Corporation, CC BY 4.0, https://www.openslr.org/109/ .
-https://creativecommons.org/licenses/by/4.0/
-Piper: https://github.com/OHF-Voice/piper1-gpl
-The voice model and synthesis software are not included in the game.
-Existing phonics recordings retain their original attribution.
+Liora UK learning-card narration: Jenny (Dioco), generated with Piper en_GB-jenny_dioco-medium.
+Dataset and terms: https://github.com/dioco-group/jenny-tts-dataset . Commercial use permitted; credit Jenny (Dioco).
+Model: https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_GB/jenny_dioco/medium .
+Piper: https://github.com/OHF-Voice/piper1-gpl .
+Santa story pages use the approved LJSpeech storyteller voice; see narration_us/CREDITS.txt.
+Existing phonics recordings retain their attribution. No voice model or TTS software is bundled.
 
 Liora American English narration — generated using Piper en_US-ljspeech-medium.
 Voice dataset: LJSpeech, public domain, https://keithito.com/LJ-Speech-Dataset/ .
