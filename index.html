@@ -137,7 +137,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-single-row-1.pck", "index-liora-single-row-2.pck", "index-liora-single-row-3.pck"], size: 29191520, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-diary-head.pck", "index-liora-single-row-1.pck", "index-liora-single-row-2.pck", "index-liora-single-row-3.pck", "index-liora-diary-tail.pck"], slices: [null,[34,null],null,[0,9370322],null], size: 29191456, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -147,7 +147,21 @@ body {
     const failed = responses.find(response => !response.ok);
     if (failed) return failed;
     let part = 0;
-    let reader = responses[0].body.getReader();
+    // Reuse cached unchanged pack segments for this small layout update.
+    const openPart = i => {
+      const slice = asset.slices?.[i];
+      if (!slice) return responses[i].body.getReader();
+      let offset = 0;
+      return responses[i].body.pipeThrough(new TransformStream({
+        transform(value, controller) {
+          const begin = Math.max(0, slice[0] - offset);
+          const end = Math.min(value.length, (slice[1] ?? Infinity) - offset);
+          offset += value.length;
+          if (end > begin) controller.enqueue(value.subarray(begin, end));
+        }
+      })).getReader();
+    };
+    let reader = openPart(0);
     const first = await reader.read();
     if (first.done || !first.value?.length) throw new Error("Empty game asset download");
     const raw = new ReadableStream({
@@ -158,7 +172,7 @@ body {
           if (!result.done) { controller.enqueue(result.value); return; }
           ++part;
           if (part >= responses.length) { controller.close(); return; }
-          reader = responses[part].body.getReader();
+          reader = openPart(part);
         }
       },
       cancel(reason) { return reader.cancel(reason); }
@@ -323,7 +337,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29191520,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29191456,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
