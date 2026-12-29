@@ -137,7 +137,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-diary-head.pck", "index-liora-single-row-1.pck", "index-liora-single-row-2.pck", "index-liora-single-row-3.pck", "index-liora-diary-tail.pck"], slices: [null,[34,null],null,[0,9370322],null], size: 29191456, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-morning-wardrobe-head.pck", "index-liora-single-row-1.pck", "index-liora-single-row-2.pck", "index-liora-single-row-3.pck", "index-liora-diary-tail.pck", "index-liora-morning-wardrobe-1.pck", "index-liora-morning-wardrobe-2.pck", "index-liora-morning-wardrobe-3.pck", "index-liora-morning-wardrobe-4.pck", "index-liora-morning-wardrobe-5.pck", "index-liora-morning-wardrobe-6.pck"], slices: [null, [40, null], null, [0, 9370322], [0, 218712], null, null, null, null, null, null], size: 34595556, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -337,7 +337,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29191456,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":34595556,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
