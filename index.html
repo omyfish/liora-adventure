@@ -137,7 +137,7 @@ body {
   const original = window.fetch.bind(window);
   const compressed = new Map([
     [new URL("index.wasm", location.href).href, { sources: ["index.wasm.gz"], size: 32012415, mime: "application/wasm", gzip: true }],
-    [new URL("index.pck", location.href).href, { sources: ["index-liora-santa-puzzle-voice-head.pck", "index-liora-single-row-1.pck", "index-liora-single-row-2.pck", "index-liora-single-row-3.pck", "index-liora-diary-tail.pck", "index-liora-morning-wardrobe-1.pck", "index-liora-morning-wardrobe-2.pck", "index-liora-morning-wardrobe-3.pck", "index-liora-morning-wardrobe-4.pck", "index-liora-morning-wardrobe-5.pck", "index-liora-morning-wardrobe-6.pck", "index-liora-bedroom-dining-tail.pck", "index-liora-santa-puzzle-voice-tail.pck"], slices: [null, [40, 9730507], null, [0, 9370322], [0, 218712], null, null, null, null, null, [0, 150464], [0, 586592], null], size: 35553340, mime: "application/octet-stream", gzip: false }]
+    [new URL("index.pck", location.href).href, { sources: ["index-liora-readalong-head.pck", "index-liora-single-row-1.pck", "index-liora-single-row-2.pck", "index-liora-single-row-3.pck", "index-liora-diary-tail.pck", "index-liora-morning-wardrobe-1.pck", "index-liora-morning-wardrobe-2.pck", "index-liora-morning-wardrobe-3.pck", "index-liora-morning-wardrobe-4.pck", "index-liora-morning-wardrobe-5.pck", "index-liora-morning-wardrobe-6.pck", "index-liora-bedroom-dining-tail.pck", "index-liora-santa-puzzle-voice-tail.pck", "index-liora-readalong-1.pck", "index-liora-readalong-2.pck"], slices: [null, [40, 9730507], null, [0, 9370322], [0, 218712], null, null, null, null, null, [0, 150464], [0, 586592], [0, 370992], null, null], size: 36333324, mime: "application/octet-stream", gzip: false }]
   ]);
   window.fetch = async (input, options) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -337,7 +337,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
 </script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":35553340,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":36333324,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -827,6 +827,15 @@ const engine = new Engine(GODOT_CONFIG);
 }());
 		</script>
 	<script defer src="liora-learn-audio.js?v=rabbit-clear"></script>
-	</body>
+	<script>
+(() => {
+ let audio = null, generation = 0;
+ function allowed(){try{if(localStorage.getItem("liora-audio-muted")==="true")return false;}catch(_){}return !document.hidden && window.lioraPageLifecycle?.isActive()!==false;}
+ function stop(){generation++;if(audio){audio.pause();audio.removeAttribute("src");audio.load();audio=null;}}
+ window.lioraStoryClock={play(encoded){stop();if(!allowed())return false;const token=generation;const next=new Audio("data:audio/ogg;base64,"+encoded);audio=next;next.preload="auto";next.volume=.96;next.onerror=()=>{if(token===generation)stop();};next.onended=()=>{if(token===generation)stop();};try{Promise.resolve(next.play()).catch(()=>{if(token===generation)stop();});}catch(_){stop();return false;}return true;},time(){return audio && allowed() ? audio.currentTime : -1;},stop};
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
+})();
+</script>
+</body>
 </html>
 
