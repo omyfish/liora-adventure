@@ -89,6 +89,7 @@ body {
 	margin: 0 auto;
 }
 
+#offline-status { position:absolute; z-index:3; bottom:15%; left:5%; right:5%; text-align:center; color:#fff2d5; font:600 13px system-ui,sans-serif; text-shadow:0 1px 3px #000; pointer-events:none; }
 #loading-music {
  position:absolute; z-index:2; bottom:3%; left:50%; transform:translateX(-50%);
  background:#22463de8; border:1px solid #f6dfa3; color:#fff2d5; border-radius:12px;
@@ -111,6 +112,8 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="liora-smile-icon.png" />
 <link rel="apple-touch-icon" href="liora-smile-touch.png"/>
+<link rel="manifest" href="liora.webmanifest"/>
+<meta name="theme-color" content="#284c40"/>
 
 	</head>
 	<body>
@@ -126,6 +129,7 @@ body {
 		<div id="status">
 			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="liora-winter-splash.png" alt="">
 			<progress id="status-progress"></progress>
+			<div id="offline-status" role="status" aria-live="polite"></div>
 			<div id="status-notice"></div>
 			<button type="button" id="loading-music">♪ Music on</button>
 		</div>
@@ -335,6 +339,7 @@ window.lioraRenderPixelRatio = nativeRatio => {
   return Math.min(nativeRatio, 1.75, Math.sqrt(1300000 / area));
 };
 </script>
+<script src="liora-offline.js"></script>
 <script src="index-mobile-efficient.js"></script>
 		<script>
 const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":77088372,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
@@ -810,7 +815,7 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	} else {
 		setStatusMode('progress');
-		engine.startGame({
+		Promise.resolve(window.lioraOfflineReady).then(() => engine.startGame({
 			'onProgress': function (current, total) {
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
@@ -820,7 +825,7 @@ const engine = new Engine(GODOT_CONFIG);
 					statusProgress.removeAttribute('max');
 				}
 			},
-		}).then(() => {
+		})).then(() => {
 			setStatusMode('hidden');
 		}, displayFailureNotice);
 	}
