@@ -17,7 +17,7 @@ const fixed = [
   'music-night-room.ogg', 'music-night-home.ogg', 'music-night-outdoors.ogg',
   'music-carousel.ogg', 'playtest-iris.html',
   'liora-offline-worker.js', 'liora-offline.js', 'liora.webmanifest',
-  'liora-app-192.png', 'liora-app-512.png'
+  'liora-winter-192.png', 'liora-winter-512.png'
 ];
 const isPack = address => /\.pck(?:\.\d+)?$/.test(new URL(address).pathname);
 const inScope = address => address.startsWith(root.href);
