@@ -30,7 +30,9 @@ body {
  touch-action:manipulation; cursor:pointer;
 }
 #fullscreen-toggle.ready { display:flex; }
-#fullscreen-toggle.hud-hidden { display:none; }
+#fullscreen-toggle.hud-hidden, #fullscreen-toggle.installed-mode { display:none; }
+/* Installed app windows have no browser chrome to hide. Keep browser fullscreen exit available. */
+@media (display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay) { #fullscreen-toggle.ready { display:none; } }
 #fullscreen-toggle.night-mode { background:#34343e; border-color:#565662; color:#98989d; }
 #fullscreen-toggle svg { width:55%; height:55%; flex:none; }
 #fullscreen-toggle:focus-visible { outline:2px solid white; }
@@ -195,14 +197,35 @@ body {
   const button = document.getElementById("fullscreen-toggle");
   const label = button.querySelector(".fs-label");
   const canvas = document.getElementById("canvas");
+  const appDisplayModes = ["standalone", "minimal-ui", "window-controls-overlay"]
+    .map(mode => window.matchMedia("(display-mode: " + mode + ")"));
+  function installed() {
+    return navigator.standalone === true || appDisplayModes.some(query => query.matches);
+  }
+  let hudVisible = true;
+  let ready = false;
+  function syncVisibility() {
+    const inApp = installed();
+    const visible = ready && hudVisible && !inApp;
+    button.classList.toggle("installed-mode", inApp);
+    button.classList.toggle("hud-hidden", !hudVisible);
+    button.classList.toggle("ready", ready);
+    button.tabIndex = visible ? 0 : -1;
+    button.setAttribute("aria-hidden", visible ? "false" : "true");
+  }
   window.lioraFullscreenControl = {
     setNightMode(night) { button.classList.toggle("night-mode", !!night); },
-    setHudVisible(visible) {
-      button.classList.toggle("hud-hidden", !visible);
-      button.tabIndex = visible ? 0 : -1;
-      button.setAttribute("aria-hidden", visible ? "false" : "true");
+    setHudVisible(visible) { hudVisible = !!visible; syncVisibility(); },
+    setReady() {
+      ready = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+      syncVisibility();
     }
   };
+  for (const query of appDisplayModes) {
+    if (query.addEventListener) query.addEventListener("change", syncVisibility);
+    else if (query.addListener) query.addListener(syncVisibility);
+  }
+  syncVisibility();
   function positionButton() {
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
@@ -226,10 +249,12 @@ body {
     button.setAttribute("aria-label", active() ? "Exit full screen" : "Enter full screen");
     button.title=button.getAttribute("aria-label");
     positionButton();
+    syncVisibility();
   }
   button.addEventListener("pointerdown", e => e.stopPropagation());
   button.addEventListener("click", async e => {
     e.stopPropagation();
+    if (installed() || !ready || !hudVisible) return;
     try {
       if (active()) {
         const exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -740,8 +765,7 @@ const engine = new Engine(GODOT_CONFIG);
 		if (mode === 'hidden') {
 			stopLoadingMusic(true);
 			statusOverlay.remove();
-			const fsButton = document.getElementById("fullscreen-toggle");
-			if (document.fullscreenEnabled || document.webkitFullscreenEnabled) fsButton.classList.add("ready");
+			window.lioraFullscreenControl?.setReady();
 			initializing = false;
 			return;
 		}
